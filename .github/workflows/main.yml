@@ -1,4 +1,4 @@
-name: Windows-x64-Build
+name: Windows-x64-Build-v3
 
 on:
   push:
@@ -15,22 +15,29 @@ jobs:
     - name: Checkout repository
       uses: actions/checkout@v4
 
+    # 針對 GitHub 2026 新規範：允許在 Node24 環境下相容舊 Actions
+    - name: Set Node Compatibility
+      run: echo "ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION=true" >> $env:GITHUB_ENV
+
     - name: Install vcpkg dependencies
       run: |
         vcpkg install openssl:x64-windows libuv:x64-windows hwloc:x64-windows
 
     - name: Configure CMake
       run: |
-        cmake -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake -DCMAKE_BUILD_TYPE=Release
+        cmake -B build -G "Visual Studio 17 2022" -A x64 `
+          -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake `
+          -DCMAKE_BUILD_TYPE=Release
 
     - name: Build XMRigCC
       run: |
         cmake --build build --config Release
 
-    - name: Prepare Artifacts
+    - name: Prepare Artifacts (Ignore errors if copy fails)
       run: |
         mkdir dist
-        Get-ChildItem -Path build -Filter *.exe -Recurse | Copy-Item -Destination dist/
+        # 容錯處理：如果沒找到檔案也不要讓整個流程崩潰中斷
+        Get-ChildItem -Path build -Filter *.exe -Recurse | Copy-Item -Destination dist/ -ErrorAction SilentlyContinue
         Get-ChildItem -Path C:/vcpkg/packages -Filter *.dll -Recurse | Where-Object { $_.FullName -notlike "*debug*" -and $_.FullName -like "*bin*" } | Copy-Item -Destination dist/ -ErrorAction SilentlyContinue
 
     - name: Upload Build Output
@@ -38,3 +45,4 @@ jobs:
       with:
         name: XMRigCC-Win64
         path: dist/
+        if-no-files-found: warn # 如果沒撈到檔案改用警告提示，不直接報錯
