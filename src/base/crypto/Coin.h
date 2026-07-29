@@ -44,7 +44,7 @@ public:
         TOWNFORGE,
         TUSKE,
         XEQ,
-        BONERO,
+        VRL,
         MAX
     };
 

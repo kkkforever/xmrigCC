@@ -39,6 +39,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "crypto/randomx/jit_compiler_x86_static.hpp"
 #elif (XMRIG_ARM == 8)
 #include "crypto/randomx/jit_compiler_a64_static.hpp"
+#elif defined(__riscv) && defined(__riscv_xlen) && (__riscv_xlen == 64)
+#include "crypto/randomx/jit_compiler_rv64_static.hpp"
 #endif
 
 #include "backend/cpu/Cpu.h"
@@ -124,6 +126,20 @@ RandomX_ConfigurationEquilibria::RandomX_ConfigurationEquilibria()
     ScratchpadL3_Size = 262144;
 }
 
+RandomX_ConfigurationVirel::RandomX_ConfigurationVirel()
+{
+    ArgonIterations = 1;
+    ArgonSalt = "RandomVIREL\x03";
+    ProgramIterations = 1821;
+    ProgramCount = 4;
+    ScratchpadL3_Size = 1048576;
+}
+
+RandomX_ConfigurationScash::RandomX_ConfigurationScash()
+{
+    ArgonSalt = "RandomX-Scash\x01";
+}
+
 RandomX_ConfigurationBase::RandomX_ConfigurationBase()
 	: ArgonIterations(3)
 	, ArgonLanes(1)
@@ -207,7 +223,7 @@ RandomX_ConfigurationBase::RandomX_ConfigurationBase()
 #	endif
 }
 
-#if (XMRIG_ARM == 8)
+#if (XMRIG_ARM == 8) || defined(XMRIG_RISCV)
 static uint32_t Log2(size_t value) { return (value > 1) ? (Log2(value / 2) + 1) : 0; }
 #endif
 
@@ -290,6 +306,14 @@ typedef void(randomx::JitCompilerX86::* InstructionGeneratorX86_2)(const randomx
 	Log2_CacheSize = Log2((ArgonMemory * randomx::ArgonBlockSize) / randomx::CacheLineSize);
 
 #define JIT_HANDLE(x, prev) randomx::JitCompilerA64::engine[k] = &randomx::JitCompilerA64::h_##x
+
+#elif defined(XMRIG_RISCV)
+
+	Log2_ScratchpadL1 = Log2(ScratchpadL1_Size);
+	Log2_ScratchpadL2 = Log2(ScratchpadL2_Size);
+	Log2_ScratchpadL3 = Log2(ScratchpadL3_Size);
+
+#define JIT_HANDLE(x, prev) randomx::JitCompilerRV64::engine[k] = &randomx::JitCompilerRV64::v1_##x
 
 #else
 #define JIT_HANDLE(x, prev)
@@ -378,6 +402,8 @@ RandomX_ConfigurationSafex RandomX_SafexConfig;
 RandomX_ConfigurationYada RandomX_YadaConfig;
 RandomX_ConfigurationTuske RandomX_TuskeConfig;
 RandomX_ConfigurationEquilibria RandomX_EquilibriaConfig;
+RandomX_ConfigurationVirel RandomX_VirelConfig;
+RandomX_ConfigurationScash RandomX_ScashConfig;
 
 alignas(64) RandomX_ConfigurationBase RandomX_CurrentConfig;
 
@@ -618,6 +644,17 @@ extern "C" {
 		// Finish current hash and fill the scratchpad for the next hash at the same time
 		rx_blake2b_wrapper::run(tempHash, sizeof(tempHash), nextInput, nextInputSize);
 		machine->hashAndFill(output, tempHash);
+	}
+
+	void randomx_calculate_commitment(const void* input, size_t inputSize, const void* hash_in, void* com_out) {
+		assert(inputSize == 0 || input != nullptr);
+		assert(hash_in != nullptr);
+		assert(com_out != nullptr);
+		blake2b_state state;
+		rx_blake2b_init(&state, RANDOMX_HASH_SIZE);
+		rx_blake2b_update(&state, input, inputSize);
+		rx_blake2b_update(&state, hash_in, RANDOMX_HASH_SIZE);
+		rx_blake2b_final(&state, com_out, RANDOMX_HASH_SIZE);
 	}
 
 }
